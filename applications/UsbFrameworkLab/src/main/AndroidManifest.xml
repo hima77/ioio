@@ -16,9 +16,11 @@
           singleTask: 이미 떠 있을 때 attach 가 오면 새 인스턴스 대신 onNewIntent() 로 받는다.
           USB_DEVICE_ATTACHED / USB_ACCESSORY_ATTACHED 는 UsbProfileGroupSettingsManager.resolveActivity()
           가 meta-data 의 필터(xml)와 대조해 이 액티비티를 후보로 고른다.
+          configChanges: 화면 회전 등으로 액티비티가 재생성되면 USB 세션이 끊기므로 재생성을 막는다.
         -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>

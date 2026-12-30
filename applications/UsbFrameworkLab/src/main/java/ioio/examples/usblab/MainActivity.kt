@@ -26,7 +26,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 
 /**
  * Android USB 프레임워크 실습 앱.
@@ -37,7 +36,7 @@ import java.util.concurrent.RejectedExecutionException
  *   adb logcat -s UsbLab UsbHostManager UsbDeviceManager UsbProfileGroupSettingsManager UsbUserPermissionManager
  *
  * 스레드 규칙: USB I/O 는 절대 UI 스레드에서 하지 않는다.
- *   - io (단일 스레드 executor): 연결/명령/종료
+ *   - io (프로세스에 하나뿐인 단일 스레드 executor): 연결/명령/종료
  *   - IoioSession 의 reader 스레드: 수신
  *   - UI 스레드: 버튼, 브로드캐스트 수신, 로그 표시
  */
@@ -50,7 +49,6 @@ class MainActivity : Activity(), IoioSession.Listener {
     private lateinit var pinEdit: EditText
 
     private val main = Handler(Looper.getMainLooper())
-    private val io: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "usb-io") }
     private val timeFmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     // 아래 상태는 io 스레드에서만 바꾼다
@@ -84,7 +82,9 @@ class MainActivity : Activity(), IoioSession.Listener {
         log("앱 시작 (API ${Build.VERSION.SDK_INT}, hasSystemFeature usb.host=${
             packageManager.hasSystemFeature("android.hardware.usb.host")}, usb.accessory=${
             packageManager.hasSystemFeature("android.hardware.usb.accessory")})")
-        handleLaunchIntent(intent, "onCreate")
+        // 재생성된 경우 getIntent() 는 이미 처리한 옛 attach 인텐트다. 장치가 이미 빠졌을 수도 있으므로 무시한다.
+        if (savedInstanceState == null) handleLaunchIntent(intent, "onCreate")
+        else log("액티비티 재생성됨: 다시 연결하려면 연결 버튼을 누르세요")
     }
 
     /** singleTask 이므로, 실행 중에 attach 되면 새 액티비티 대신 여기로 온다. */
@@ -96,8 +96,8 @@ class MainActivity : Activity(), IoioSession.Listener {
 
     override fun onDestroy() {
         unregisterReceiver(usbReceiver)
+        // io 는 액티비티끼리 공유하므로, 새 액티비티의 연결은 이 close 가 끝난 뒤에 실행된다
         runIo { session?.close() }
-        io.shutdown() // 위 close 작업은 마저 실행된다
         super.onDestroy()
     }
 
@@ -361,13 +361,7 @@ class MainActivity : Activity(), IoioSession.Listener {
     // ------------------------------------------------------------------------------------------
     // 유틸
     // ------------------------------------------------------------------------------------------
-    /** Activity 종료(io.shutdown) 후 reader 스레드 콜백이 와도 죽지 않게 */
-    private fun runIo(task: () -> Unit) {
-        try {
-            io.execute { task() }
-        } catch (_: RejectedExecutionException) {
-        }
-    }
+    private fun runIo(task: () -> Unit) = io.execute(task)
 
     private fun isIoio(d: UsbDevice) = d.vendorId == IOIO_VID && d.productId == IOIO_PID
 
@@ -394,6 +388,11 @@ class MainActivity : Activity(), IoioSession.Listener {
 
     companion object {
         private const val TAG = "UsbLab"
+
+        /** 액티비티가 바뀌어도 이전 세션 close → 새 세션 open 순서가 지켜지도록 프로세스에서 하나만 쓴다. */
+        private val io: ExecutorService =
+            Executors.newSingleThreadExecutor { r -> Thread(r, "usb-io").apply { isDaemon = true } }
+
         private const val ACTION_USB_PERMISSION = "ioio.examples.usblab.USB_PERMISSION"
 
         /** UsbManager.ACTION_USB_STATE (@hide 상수지만 sticky 브로드캐스트는 앱도 받을 수 있다) */

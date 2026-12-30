@@ -175,8 +175,13 @@ class AccessoryLink private constructor(
         @Throws(IOException::class)
         fun open(usbManager: UsbManager, accessory: UsbAccessory, log: (String) -> Unit): AccessoryLink {
             log("openAccessory($accessory)")
-            val pfd = usbManager.openAccessory(accessory)
-                ?: throw IOException("openAccessory() == null (권한 없음 또는 accessory 모드 아님)")
+            // openDevice() 는 실패를 null 로 알리지만, openAccessory() 는 그 사이 accessory 가 분리되면
+            // system_server 의 IllegalArgumentException/SecurityException 이 그대로 넘어온다.
+            val pfd = try {
+                usbManager.openAccessory(accessory)
+            } catch (e: RuntimeException) {
+                throw IOException("openAccessory() 실패: $e", e)
+            } ?: throw IOException("openAccessory() == null (권한 없음 또는 accessory 모드 아님)")
             val input = FileInputStream(pfd.fileDescriptor)
             val output = FileOutputStream(pfd.fileDescriptor)
 
