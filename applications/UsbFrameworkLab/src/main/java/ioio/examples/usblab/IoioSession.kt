@@ -29,6 +29,14 @@ class IoioSession(
     val transport: String get() = link.name
     val isOpen: Boolean get() = !ended.get()
 
+    /** ESTABLISH_CONNECTION 을 받았는지. 받기 전에는 펌웨어가 명령을 처리하지 않는다. */
+    @Volatile var established = false
+        private set
+
+    /** close() 로 정상 종료를 요청했는지 (오류로 끝난 것과 구분). */
+    @Volatile var closeRequested = false
+        private set
+
     fun start() {
         if (link.initialBytes.isNotEmpty()) {
             log("← (핸드셰이크와 함께 온) ${link.initialBytes.size}B [${Hex.of(link.initialBytes)}]")
@@ -41,7 +49,12 @@ class IoioSession(
     fun send(label: String, bytes: ByteArray) {
         if (ended.get()) throw IOException("세션이 이미 종료됨")
         log("→ $label  [${Hex.of(bytes)}]")
-        synchronized(writeLock) { link.write(bytes) }
+        try {
+            synchronized(writeLock) { link.write(bytes) }
+        } catch (e: IOException) {
+            finish("전송 실패") // 보드가 받지 않는 링크를 "연결됨"으로 남겨 두지 않는다
+            throw e
+        }
     }
 
     private fun readLoop() {
@@ -67,6 +80,7 @@ class IoioSession(
 
     private fun dispatch(msg: IoioMessage) {
         log("  ⇒ $msg")
+        if (msg is IoioMessage.Establish) established = true
         if (msg is IoioMessage.SoftClose) {
             softCloseEcho.countDown()
             // 핵심: 에코를 받은 뒤에는 read 를 다시 걸지 않는다.
@@ -79,6 +93,7 @@ class IoioSession(
 
     /** 정상 종료: SOFT_CLOSE → IOIO 에코 대기 → 링크 닫기. UI 스레드가 아닌 곳에서 호출할 것. */
     fun close() {
+        closeRequested = true
         if (ended.get()) return
         try {
             send("SOFT_CLOSE", IoioCmd.softClose())

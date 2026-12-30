@@ -57,6 +57,9 @@ class MainActivity : Activity(), IoioSession.Listener {
     private var ledOn = false
     private var watchedPin = -1
 
+    // UI 스레드에서만 쓴다
+    private var hostRetries = 0
+
     // ------------------------------------------------------------------------------------------
     // 생명주기
     // ------------------------------------------------------------------------------------------
@@ -70,7 +73,7 @@ class MainActivity : Activity(), IoioSession.Listener {
         pinEdit = findViewById(R.id.pin)
 
         click(R.id.btnList) { listDevices() }
-        click(R.id.btnHost) { connectHost() }
+        click(R.id.btnHost) { hostRetries = 0; connectHost() }
         click(R.id.btnAccessory) { connectAccessory() }
         click(R.id.btnLed) { runIo { toggleLed() } }
         click(R.id.btnReset) { runIo { command("SOFT_RESET", IoioCmd.softReset()) } }
@@ -113,7 +116,7 @@ class MainActivity : Activity(), IoioSession.Listener {
                 // 사용자가 attach 다이얼로그에서 이 앱을 골랐다면 이미 권한이 부여돼 있다
                 // (UsbProfileGroupSettingsManager → UsbUserPermissionManager.grantDevicePermission)
                 log("  hasPermission=${usbManager.hasPermission(device)}")
-                if (isIoio(device)) connectHost(device)
+                if (isIoio(device)) { hostRetries = 0; connectHost(device) }
             }
             UsbManager.ACTION_USB_ACCESSORY_ATTACHED -> {
                 val acc = intent.parcelable<UsbAccessory>(UsbManager.EXTRA_ACCESSORY) ?: return
@@ -290,6 +293,9 @@ class MainActivity : Activity(), IoioSession.Listener {
         session = s
         setStatus("연결됨: ${link.name} — ESTABLISH_CONNECTION 대기")
         s.start()
+        main.postDelayed({
+            if (s.isOpen && !s.established) runIo { s.abort("ESTABLISH_CONNECTION 을 ${ESTABLISH_TIMEOUT_MS}ms 안에 받지 못함") }
+        }, ESTABLISH_TIMEOUT_MS)
     }
 
     // ------------------------------------------------------------------------------------------
@@ -339,6 +345,7 @@ class MainActivity : Activity(), IoioSession.Listener {
     override fun onMessage(session: IoioSession, msg: IoioMessage) {
         when (msg) {
             is IoioMessage.Establish -> {
+                main.post { hostRetries = 0 }
                 setStatus("연결됨: ${session.transport}  HW=${msg.hardware} BL=${msg.bootloader} FW=${msg.firmware}")
                 // 인터페이스 협상 예시: 이 앱이 쓰는 명령은 IOIO0003 에 모두 있다
                 runIo { command("CHECK_INTERFACE(IOIO0003)", IoioCmd.checkInterface("IOIO0003")) }
@@ -356,6 +363,22 @@ class MainActivity : Activity(), IoioSession.Listener {
     override fun onEnded(session: IoioSession) {
         runIo { if (this.session === session) this.session = null }
         setStatus("미연결 (직전: ${session.transport})")
+        if (!session.established && !session.closeRequested) main.postDelayed(::retryHost, RETRY_DELAY_MS)
+    }
+
+    /**
+     * 다른 앱(예: IOIOLib 앱)도 attach 를 받아 같은 장치를 열면, 그 앱이 닫으면서 DTR=0 을 보내 우리 채널까지 닫힌다.
+     * 그 앱이 백그라운드로 물러난 뒤 다시 열면 되므로, 통신을 시작하지 못한 경우에만 몇 번 재시도한다.
+     */
+    private fun retryHost() {
+        if (isDestroyed || usbManager.deviceList.values.none { isIoio(it) }) return
+        if (hostRetries >= MAX_HOST_RETRIES) {
+            log("재시도 ${MAX_HOST_RETRIES}회 실패. IOIO 를 쓰는 다른 앱을 종료하고 연결 버튼을 누르세요")
+            return
+        }
+        hostRetries++
+        log("Host 재연결 시도 $hostRetries/$MAX_HOST_RETRIES")
+        connectHost()
     }
 
     // ------------------------------------------------------------------------------------------
@@ -403,5 +426,8 @@ class MainActivity : Activity(), IoioSession.Listener {
         private const val IOIO_PID = 0x0008
         private const val LED_PIN = 0
         private const val MAX_LOG_CHARS = 200_000
+        private const val ESTABLISH_TIMEOUT_MS = 3000L
+        private const val RETRY_DELAY_MS = 1000L
+        private const val MAX_HOST_RETRIES = 3
     }
 }

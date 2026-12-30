@@ -8,6 +8,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -48,6 +49,7 @@ class HostLink private constructor(
     private val epOut: UsbEndpoint,
 ) : IoioLink {
     @Volatile private var closed = false
+    private var fastFailures = 0
 
     override val name = "Host(CDC)"
     override val readBufferSize = 1024
@@ -64,10 +66,21 @@ class HostLink private constructor(
 
     override fun read(buf: ByteArray): Int {
         if (closed) return -1
-        // bulkTransfer 는 타임아웃과 오류를 모두 -1 로 돌려준다 → 0(데이터 없음)으로 보고,
-        // 실제 분리는 USB_DEVICE_DETACHED 브로드캐스트로 감지한다.
+        // bulkTransfer 는 타임아웃과 오류를 모두 -1 로 돌려주므로 걸린 시간으로 구분한다.
+        // 타임아웃이면 READ_TIMEOUT_MS 를 다 채우고, 오류(장치 분리, 다른 앱이 claimInterface(force) 로
+        // 인터페이스를 가져감 등)면 곧바로 돌아온다.
+        val start = SystemClock.elapsedRealtime()
         val n = conn.bulkTransfer(epIn, buf, buf.size, READ_TIMEOUT_MS)
-        return if (closed) -1 else maxOf(n, 0)
+        if (closed) return -1
+        if (n < 0 && SystemClock.elapsedRealtime() - start < READ_TIMEOUT_MS / 4) {
+            if (++fastFailures >= MAX_FAST_FAILURES) {
+                throw IOException("bulkTransfer(IN) 연속 실패 (장치 분리 또는 다른 앱이 인터페이스를 가져감)")
+            }
+            SystemClock.sleep(10)
+        } else {
+            fastFailures = 0
+        }
+        return maxOf(n, 0)
     }
 
     override fun close() {
@@ -85,6 +98,7 @@ class HostLink private constructor(
         private const val SET_CONTROL_LINE_STATE = 0x22 // CDC PSTN 요청
         private const val READ_TIMEOUT_MS = 200
         private const val WRITE_TIMEOUT_MS = 1000
+        private const val MAX_FAST_FAILURES = 5
 
         @Throws(IOException::class)
         fun open(usbManager: UsbManager, device: UsbDevice, log: (String) -> Unit): HostLink {
