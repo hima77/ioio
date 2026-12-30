@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Host 모드: IOIO-OTG CDC 장치 (VID 0x1B4F = 6991, PID 0x0008 = 8).
+     UsbProfileGroupSettingsManager 가 DeviceFilter 로 파싱해 attach 된 UsbDevice 와 비교한다. -->
+<resources>
+    <usb-device vendor-id="6991" product-id="8" />
+</resources>

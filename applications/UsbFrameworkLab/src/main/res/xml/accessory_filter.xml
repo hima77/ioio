@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Accessory 모드: IOIO 펌웨어가 AOA SEND_STRING 으로 보낸 문자열과 비교된다.
+     (manufacturer "IOIO Open Source Project", model "IOIO") -->
+<resources>
+    <usb-accessory manufacturer="IOIO Open Source Project" model="IOIO" />
+</resources>

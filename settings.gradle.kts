@@ -23,6 +23,7 @@ val androidApplications = listOf(
     "IOIOTortureTest",
     "ShoeBot",
     "IOIOConnectionTesterAndroid",
+    "UsbFrameworkLab",
     "IOIOFunctionTester"
 )
 
