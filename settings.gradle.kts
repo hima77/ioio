@@ -22,7 +22,8 @@ val androidApplications = listOf(
     "IOIOTestBed",
     "IOIOTortureTest",
     "ShoeBot",
-    "IOIOConnectionTesterAndroid"
+    "IOIOConnectionTesterAndroid",
+    "IOIOFunctionTester"
 )
 
 // Application support libraries.

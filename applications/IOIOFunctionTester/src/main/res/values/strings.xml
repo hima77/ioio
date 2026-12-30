@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IOIO Function Tester</string>
+    <string name="tab_info">Info</string>
+    <string name="tab_digital">Digital</string>
+    <string name="tab_analog">Analog</string>
+    <string name="tab_pwm">PWM</string>
+    <string name="tab_uart">UART</string>
+    <string name="tab_spi">SPI</string>
+    <string name="tab_i2c">I2C</string>
+    <string name="tab_capsense">CapSense</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="send">Send</string>
+    <string name="pin">Pin:</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="connected">Connected</string>
+    <string name="waiting">Waiting for IOIO&#8230;</string>
+</resources>
